@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MetroDispatch
 
-## Getting Started
+MetroDispatch is a local service request operations dashboard. It uses Next.js, Better Auth, Drizzle, and SQLite.
 
-First, run the development server:
+## Local setup
+
+Use Node.js 22 or later and the pnpm version specified in package.json.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+pnpm install
+cp .env.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Generate a secret with `openssl rand -hex 32` and put it in `BETTER_AUTH_SECRET` in `.env.local`. The example uses the local SQLite file `data/metrodispatch.sqlite` and `http://localhost:3000`. Set `BETTER_AUTH_URL` to the origin you actually open in the browser.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+pnpm db:migrate
+pnpm db:seed
+pnpm dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Open [MetroDispatch](http://localhost:3000). The sign-in screen can fill either demo account. Both use the synthetic password `MetroDispatch-Demo-2026`.
 
-## Learn More
+| Role | Email |
+| --- | --- |
+| Operations Admin | `admin@metrodispatch.test` |
+| Read-only Viewer | `viewer@metrodispatch.test` |
 
-To learn more about Next.js, take a look at the following resources:
+The seed adds 32 synthetic requests and six providers. Re-running it preserves existing records and their current statuses. On a fresh database, request `REQ-1001` is pending and reserved for manual cancellation. The SQLite file and local environment are ignored by Git.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Development checks
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `pnpm db:generate` creates a migration after editing the Drizzle schema. Review the generated SQL before running `pnpm db:migrate`.
+- `pnpm lint` checks the source.
+- `pnpm exec tsc --noEmit` checks TypeScript.
+- `pnpm build` creates a production build.
 
-## Deploy on Vercel
+## Authentication
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Better Auth provides sign-in, session lookup, and sign-out at `POST /api/auth/sign-in/email`, `GET /api/auth/get-session`, and `POST /api/auth/sign-out`. Public registration is disabled. The local seed command provisions credential accounts and assigns roles on the server. The dashboard reads the session from the request before rendering account information. Use this demo data and credentials only in a local environment.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Codex assisted with the database schema, migrations, seed data, and sign-in implementation and verification.
