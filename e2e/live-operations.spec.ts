@@ -1,0 +1,71 @@
+import { expect, test } from "@playwright/test";
+import { signIn } from "./support";
+
+test("viewer monitors Live Operations over WebSocket, filters providers, observes live updates, and reconnects with resync", async ({
+	page,
+}) => {
+	await signIn(page, "viewer");
+
+
+	// Navigate to Live Operations via the sidebar
+	await page.getByRole("link", { name: "Live operations" }).click();
+	await expect(page).toHaveURL(/\/live$/);
+
+	// WebSocket transport connects cleanly
+	await expect(page.getByText("Connected · WS")).toBeVisible();
+
+	// All 6 seeded providers load, with Carlos Mendez marked stale
+	await expect(
+		page.getByRole("heading", { name: "Providers (6)" }),
+	).toBeVisible();
+	await expect(page.getByText("1 stale")).toBeVisible();
+
+	const providerList = page.getByRole("list", { name: "Provider list" });
+	await expect(providerList.getByRole("listitem")).toHaveCount(6);
+
+	const carlosCard = providerList.getByRole("button", {
+		name: /Carlos Mendez/,
+	});
+	await expect(carlosCard.getByText("Stale location")).toBeVisible();
+
+	// Filter providers and clear filter
+	const filterInput = page.getByLabel("Filter providers");
+	await filterInput.fill("Priya");
+	await expect(providerList.getByRole("listitem")).toHaveCount(1);
+	await filterInput.fill("");
+	await expect(providerList.getByRole("listitem")).toHaveCount(6);
+
+	// Select Marcus Vance and verify detail overlay appears
+	const marcusCard = providerList.getByRole("button", {
+		name: /Marcus Vance/,
+	});
+	const initialCoords = await marcusCard
+		.locator("span.font-mono")
+		.first()
+		.textContent();
+	await marcusCard.click();
+
+	const selectedCard = page.getByRole("region", {
+		name: "Selected provider Marcus Vance",
+	});
+	await expect(selectedCard).toBeVisible();
+
+	// Wait for live WebSocket update to move Marcus Vance without a page reload
+	await expect(marcusCard.locator("span.font-mono").first()).not.toHaveText(
+		initialCoords ?? "",
+		{ timeout: 10_000 },
+	);
+	await expect(carlosCard.getByText("Stale location")).toBeVisible();
+
+	// Disconnect and reconnect triggers API resync
+	await page.getByRole("button", { name: "Disconnect live updates" }).click();
+	await expect(page.getByText("Disconnected")).toBeVisible();
+
+	const resyncPromise = page.waitForResponse(
+		(response) =>
+			response.url().includes("/api/providers") && response.status() === 200,
+	);
+	await page.getByRole("button", { name: "Reconnect live updates" }).click();
+	await expect(page.getByText("Connected · WS")).toBeVisible();
+	await resyncPromise;
+});

@@ -12,7 +12,7 @@ export function SummaryCards({ counts }: { counts?: RequestSummary }) {
           <div key={key} className="rounded-lg border bg-card p-3 sm:p-4">
             <Badge className={status.color}>{status.label}</Badge>
             {counts ? (
-              <p className="mt-2 text-3xl font-semibold tabular-nums sm:text-4xl">{counts[key]}</p>
+              <p data-testid={`request-count-${key}`} className="mt-2 text-3xl font-semibold tabular-nums sm:text-4xl">{counts[key]}</p>
             ) : <Skeleton className="mt-2 h-9 w-12" />}
             <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{status.description}</p>
           </div>

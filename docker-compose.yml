@@ -1,0 +1,17 @@
+services:
+  metrodispatch:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_PATH: /app/data/metrodispatch.sqlite
+      BETTER_AUTH_URL: http://localhost:3000
+      # Local demo default; override via environment or .env.local if desired
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-metrodispatch-local-docker-demo-secret-32chars}
+    volumes:
+      - metrodispatch-data:/app/data
+
+volumes:
+  metrodispatch-data:
