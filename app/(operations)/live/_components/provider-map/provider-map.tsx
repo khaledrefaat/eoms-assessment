@@ -75,8 +75,13 @@ export function ProviderMap({
 		mapRef.current = map;
 		clusterGroupRef.current = clusterGroup;
 		const markers = markersRef.current;
+		const resizeObserver = new ResizeObserver(() => {
+			map.invalidateSize({ animate: false });
+		});
+		resizeObserver.observe(containerRef.current);
 
 		return () => {
+			resizeObserver.disconnect();
 			clusterGroup.clearLayers();
 			markers.clear();
 			map.remove();

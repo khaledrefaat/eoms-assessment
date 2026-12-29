@@ -105,10 +105,10 @@ Browser tests use a separate temporary SQLite database, and pace sign-ins to res
 - `tests/live-stream-session.test.ts` — Periodic database session validation, expiry/revocation handling, and timer cleanup after disconnect.
 - `e2e/cross-client-cancellation.spec.ts` — Independent admin/viewer contexts, cancellation frame delivery and open detail/table/summary updates over both WebSocket and forced SSE fallback.
 - `e2e/session-and-permissions.spec.ts` — Viewer UI/API restrictions, sign-out, signed-out protection, real SQLite session expiry, invalid cookies, redirect after a `401` refetch, open WebSocket/SSE expiry or revocation with a sign-in redirect, and revocation while disconnected followed by reconnect.
-- `e2e/inspect-and-cancel.spec.ts` — Admin sign-in → inspect `REQ-1001` → confirm cancellation → verify sheet, table row, and summary counts update without reload.
+- `e2e/inspect-and-cancel.spec.ts` — Admin sign-in → inspect `REQ-1001` → confirm cancellation → verify sheet, table row, and summary counts update without reload; a delayed background detail response cannot undo a successful cancellation.
 - `e2e/requests-filtering-recovery.spec.ts` — Pagination, status/search filtering, URL persistence across reload, and simulated HTTP `500` error recovery via **Retry**.
 - `e2e/provider-labels.spec.ts` — Operational status remains visible with stale locations, and marker title/accessibility labels follow status and freshness changes.
-- `e2e/live-operations.spec.ts` — Viewer sign-in → `/live` → verify `Connected · WS`, 6 providers, stale badge, filter/selection, live coordinate update without reload, `Disconnect` → `Reconnect` API resync, and SSE fallback after a previously successful WebSocket becomes unavailable.
+- `e2e/live-operations.spec.ts` — Viewer sign-in → `/live` → verify `Connected · WS`, 6 providers, stale badge, filter/selection, live coordinate update without reload, `Disconnect` → `Reconnect` API resync, and SSE fallback after a previously successful WebSocket becomes unavailable; map centering remains correct after sidebar collapse and expansion.
 
 ---
 

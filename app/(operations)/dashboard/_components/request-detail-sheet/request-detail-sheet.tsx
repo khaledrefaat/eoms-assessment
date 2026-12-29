@@ -47,13 +47,16 @@ function RequestDetailBody({
 			fetchData<RequestDetails>(`/api/requests/${id}/cancel`, {
 				method: "POST",
 			}),
-		onSuccess: (updated) => {
+		onSuccess: async (updated) => {
+			// Abort background snapshots before publishing the committed mutation.
+			await queryClient.cancelQueries({ queryKey: ["requests", "detail", updated.id], exact: true });
 			queryClient.setQueryData(["requests", "detail", updated.id], updated);
 			setConfirmOpen(false);
 			setNotice({
 				variant: "default",
 				message: `Request ${updated.id} has been cancelled.`,
 			});
+			void queryClient.invalidateQueries({ queryKey: ["requests", "detail", updated.id], exact: true });
 			void queryClient.invalidateQueries({ queryKey: ["requests", "list"] });
 			void queryClient.invalidateQueries({ queryKey: ["requests", "summary"] });
 		},

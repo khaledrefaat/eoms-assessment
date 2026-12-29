@@ -83,3 +83,32 @@ test("falls back to SSE when WebSocket becomes unavailable after connecting", as
 	await resync;
 	await expect(page.getByRole("heading", { name: "Providers (6)" })).toBeVisible();
 });
+
+test("Fit all providers stays centered after the desktop sidebar resizes the map", async ({ page }) => {
+	await signIn(page, "viewer");
+	await page.getByRole("button", { name: "Disconnect live updates" }).click();
+	await page.getByRole("link", { name: "Live operations" }).click();
+	await page.getByLabel("Filter providers").fill("Carlos");
+	const map = page.locator(".leaflet-container");
+	const marker = map.locator(".metrodispatch-provider-marker");
+	await expect(marker).toBeVisible();
+	const initialWidth = (await map.boundingBox())!.width;
+
+	for (const expanded of [false, true]) {
+		await page.getByRole("button", { name: "Toggle Sidebar", exact: true }).click();
+		await page.locator('[data-slot="sidebar-gap"]').evaluate(async element => {
+			await Promise.all(element.getAnimations().map(animation => animation.finished));
+		});
+		if (expanded) {
+			await expect.poll(async () => Math.round((await map.boundingBox())!.width)).toBe(Math.round(initialWidth));
+		} else {
+			await expect.poll(async () => (await map.boundingBox())!.width).toBeGreaterThan(initialWidth);
+		}
+		await page.getByRole("button", { name: "Fit all providers" }).click();
+		await expect.poll(async () => {
+			const mapBox = (await map.boundingBox())!;
+			const markerBox = (await marker.boundingBox())!;
+			return Math.abs(markerBox.x + markerBox.width / 2 - (mapBox.x + mapBox.width / 2));
+		}).toBeLessThanOrEqual(2);
+	}
+});
