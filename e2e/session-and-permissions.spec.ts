@@ -105,3 +105,27 @@ for (const transport of ["ws", "sse"] as const) {
 		await expect(page).toHaveURL(/\/sign-in$/);
 	});
 }
+
+for (const transport of ["ws", "sse"] as const) {
+	test(`${transport} redirects when reconnecting after revocation while disconnected`, async ({ page, context }) => {
+		if (transport === "sse") {
+			await context.routeWebSocket("**/api/live/ws", socket => socket.close());
+		}
+		await signIn(page, "viewer");
+		await page.goto("/live");
+		await expect(page.getByRole("status", { name: `Connected · ${transport.toUpperCase()}`, exact: true })).toBeVisible();
+		await page.getByRole("button", { name: "Disconnect live updates" }).click();
+		await expect(page.getByText("Disconnected", { exact: true })).toBeVisible();
+		const db = new Database(E2E_DB_PATH);
+		try {
+			db.prepare("DELETE FROM session WHERE user_id = ?").run("demo-viewer");
+		} finally {
+			db.close();
+		}
+		// Only transport recovery may discover expiry in this test.
+		await page.route("**/api/providers", route => route.abort());
+		await page.route("**/api/requests**", route => route.abort());
+		await page.getByRole("button", { name: "Reconnect live updates" }).click();
+		await expect(page).toHaveURL(/\/sign-in$/);
+	});
+}

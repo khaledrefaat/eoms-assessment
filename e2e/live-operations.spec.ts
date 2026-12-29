@@ -26,7 +26,8 @@ test("viewer monitors Live Operations over WebSocket, filters providers, observe
 	const carlosCard = providerList.getByRole("button", {
 		name: /Carlos Mendez/,
 	});
-	await expect(carlosCard.getByText("Stale location")).toBeVisible();
+	await expect(carlosCard.getByText("Stale location", { exact: false })).toBeVisible();
+	await expect(carlosCard.getByText("Available", { exact: true })).toBeVisible();
 
 	// Filter providers and clear filter
 	const filterInput = page.getByLabel("Filter providers");
@@ -68,4 +69,17 @@ test("viewer monitors Live Operations over WebSocket, filters providers, observe
 	await page.getByRole("button", { name: "Reconnect live updates" }).click();
 	await expect(page.getByText("Connected · WS")).toBeVisible();
 	await resyncPromise;
+});
+
+test("falls back to SSE when WebSocket becomes unavailable after connecting", async ({ page, context }) => {
+	await signIn(page, "viewer");
+	await page.goto("/live");
+	await expect(page.getByText("Connected · WS")).toBeVisible();
+	await page.getByRole("button", { name: "Disconnect live updates" }).click();
+	await context.routeWebSocket("**/api/live/ws", socket => socket.close());
+	const resync = page.waitForResponse(response => response.url().includes("/api/providers") && response.ok());
+	await page.getByRole("button", { name: "Reconnect live updates" }).click();
+	await expect(page.getByText("Connected · SSE")).toBeVisible({ timeout: 10_000 });
+	await resync;
+	await expect(page.getByRole("heading", { name: "Providers (6)" })).toBeVisible();
 });

@@ -90,7 +90,7 @@ export function ProviderListPanel({
 											isSelected && "border-primary ring-1 ring-primary/25",
 										)}
 									>
-										<div className="flex items-center justify-between gap-2">
+										<div className="flex flex-wrap items-center justify-between gap-2">
 											<span className="truncate text-sm font-medium text-foreground">
 												{provider.name}
 											</span>
@@ -98,7 +98,7 @@ export function ProviderListPanel({
 												{display.label}
 											</Badge>
 										</div>
-										<div className="flex items-center justify-between gap-2 text-xs">
+										<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
 											<span className="font-mono text-muted-foreground">
 												{formatCoordinates(
 													provider.latitude,
@@ -113,6 +113,7 @@ export function ProviderListPanel({
 														: "text-muted-foreground",
 												)}
 											>
+												{display.stale && "Stale location · "}
 												{formatRelativeAge(provider.locationUpdatedAt, nowMs)}
 											</span>
 										</div>

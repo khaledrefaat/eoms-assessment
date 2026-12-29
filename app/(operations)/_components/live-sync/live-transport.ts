@@ -17,18 +17,30 @@ type TransportHandlers = {
 const INITIAL_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 8_000;
 const WS_CONNECT_TIMEOUT_MS = 2_500;
+const SESSION_CHECK_TIMEOUT_MS = 2_500;
+const MAX_FAILED_WS_RECONNECTS = 2;
 
 export function createLiveTransport(handlers: TransportHandlers) {
 	let hadConnected = false;
 	let wsEverOpened = false;
+	let failedWsReconnects = 0;
 	let preferSse = false;
 	let manualDisconnect = false;
 	let destroyed = false;
+	let generation = 0;
 	let retryDelayMs = INITIAL_RETRY_MS;
 	let retryTimer: number | null = null;
 	let cleanupActive: (() => void) | null = null;
+	let sessionCheck: AbortController | null = null;
+
+	function isActive(version: number) {
+		return version === generation && !manualDisconnect && !destroyed;
+	}
 
 	function clearActive() {
+		generation += 1;
+		sessionCheck?.abort();
+		sessionCheck = null;
 		if (retryTimer !== null) {
 			window.clearTimeout(retryTimer);
 			retryTimer = null;
@@ -42,6 +54,33 @@ export function createLiveTransport(handlers: TransportHandlers) {
 		clearActive();
 		handlers.onStatus("disconnected");
 		handlers.onUnauthorized();
+	}
+
+	// Handshake failures hide their HTTP status. Check auth separately so an
+	// expired session redirects, while an offline network remains retryable.
+	async function checkSession(version: number): Promise<boolean> {
+		const controller = new AbortController();
+		sessionCheck?.abort();
+		sessionCheck = controller;
+		const timeout = window.setTimeout(() => controller.abort(), SESSION_CHECK_TIMEOUT_MS);
+		try {
+			const response = await fetch("/api/auth/get-session?disableCookieCache=true", {
+				cache: "no-store",
+				signal: controller.signal,
+			});
+			const expired = response.status === 401 || (response.ok && await response.json() === null);
+			if (!isActive(version)) return false;
+			if (expired) {
+				unauthorized();
+				return false;
+			}
+		} catch {
+			// A timeout, network outage or invalid response does not prove expiry.
+		} finally {
+			window.clearTimeout(timeout);
+			if (sessionCheck === controller) sessionCheck = null;
+		}
+		return isActive(version);
 	}
 
 	function markConnected(kind: LiveTransportKind) {
@@ -58,20 +97,23 @@ export function createLiveTransport(handlers: TransportHandlers) {
 		const delay = retryDelayMs;
 		retryDelayMs = Math.min(delay * 2, MAX_RETRY_MS);
 		retryTimer = window.setTimeout(() => {
-			if (!manualDisconnect && !destroyed) {
-				connectWebSocket();
-			}
+			if (!manualDisconnect && !destroyed) connectWebSocket();
 		}, delay);
 	}
 
 	function connectSse() {
 		clearActive();
+		const version = generation;
 		handlers.onTransport("sse");
 		handlers.onStatus(hadConnected ? "reconnecting" : "connecting");
-
 		const source = new EventSource("/api/live/events");
+		let ready = false;
 
-		const onOpen = () => markConnected("sse");
+		const onReady = () => {
+			if (ready) return;
+			ready = true;
+			markConnected("sse");
+		};
 		const onLive = (message: MessageEvent<string>) => {
 			try {
 				handlers.onEvent(JSON.parse(message.data));
@@ -80,23 +122,19 @@ export function createLiveTransport(handlers: TransportHandlers) {
 			}
 		};
 		const onError = () => {
-			if (manualDisconnect || destroyed) return;
-			handlers.onStatus(
-				source.readyState === EventSource.CLOSED
-					? "disconnected"
-					: "reconnecting",
-			);
+			if (!isActive(version)) return;
+			ready = false;
+			handlers.onStatus(source.readyState === EventSource.CLOSED ? "disconnected" : "reconnecting");
+			void checkSession(version);
 		};
 
-		source.addEventListener("open", onOpen);
-		source.addEventListener("ready", onOpen);
+		// The server's ready event is the single readiness signal per connection.
+		source.addEventListener("ready", onReady);
 		source.addEventListener("live", onLive as EventListener);
 		source.addEventListener("error", onError);
 		source.addEventListener("unauthorized", unauthorized);
-
 		cleanupActive = () => {
-			source.removeEventListener("open", onOpen);
-			source.removeEventListener("ready", onOpen);
+			source.removeEventListener("ready", onReady);
 			source.removeEventListener("live", onLive as EventListener);
 			source.removeEventListener("error", onError);
 			source.removeEventListener("unauthorized", unauthorized);
@@ -106,87 +144,67 @@ export function createLiveTransport(handlers: TransportHandlers) {
 
 	function connectWebSocket() {
 		clearActive();
+		const version = generation;
 		handlers.onTransport("ws");
 		handlers.onStatus(hadConnected ? "reconnecting" : "connecting");
-
 		const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-		const socket = new WebSocket(
-			`${protocol}//${window.location.host}/api/live/ws`,
-		);
-		let openedThisSocket = false;
+		const socket = new WebSocket(`${protocol}//${window.location.host}/api/live/ws`);
+		let opened = false;
 		let closedByCleanup = false;
+		let failureHandled = false;
 
 		const onOpen = () => {
 			window.clearTimeout(connectTimeout);
-			openedThisSocket = true;
+			opened = true;
 			wsEverOpened = true;
-			preferSse = false;
+			failedWsReconnects = 0;
 			markConnected("ws");
 		};
-
 		const onMessage = (message: MessageEvent<string>) => {
-			let parsed: unknown;
 			try {
-				parsed = JSON.parse(message.data);
+				const parsed: unknown = JSON.parse(message.data);
+				if (parsed && typeof parsed === "object" && "type" in parsed &&
+					parsed.type === "live" && "event" in parsed) handlers.onEvent(parsed.event);
 			} catch {
-				return;
-			}
-			if (
-				parsed &&
-				typeof parsed === "object" &&
-				"type" in parsed &&
-				parsed.type === "live" &&
-				"event" in parsed
-			) {
-				handlers.onEvent(parsed.event);
+				// Ignore malformed frames.
 			}
 		};
-
-		const handleFailure = () => {
-			if (!openedThisSocket && !wsEverOpened) {
+		const handleFailure = async () => {
+			if (failureHandled) return;
+			failureHandled = true;
+			handlers.onStatus("reconnecting");
+			if (!await checkSession(version)) return;
+			if (!opened) failedWsReconnects += 1;
+			if (!wsEverOpened || failedWsReconnects >= MAX_FAILED_WS_RECONNECTS) {
 				preferSse = true;
 				connectSse();
-				return;
+			} else {
+				scheduleWsReconnect();
 			}
-			scheduleWsReconnect();
 		};
-
 		const onClose = (event: CloseEvent) => {
 			window.clearTimeout(connectTimeout);
-			if (closedByCleanup || manualDisconnect || destroyed) return;
-			if (event.code === 4401) {
-				unauthorized();
-				return;
-			}
-			handleFailure();
+			if (closedByCleanup || !isActive(version)) return;
+			if (event.code === 4401) unauthorized();
+			else void handleFailure();
 		};
-
 		const detach = () => {
 			window.clearTimeout(connectTimeout);
 			closedByCleanup = true;
 			socket.removeEventListener("open", onOpen);
 			socket.removeEventListener("message", onMessage);
 			socket.removeEventListener("close", onClose);
-			if (
-				socket.readyState === WebSocket.CONNECTING ||
-				socket.readyState === WebSocket.OPEN
-			) {
-				socket.close();
-			}
+			if (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN) socket.close();
 		};
-
 		const connectTimeout = window.setTimeout(() => {
-			if (openedThisSocket || closedByCleanup || manualDisconnect || destroyed) {
-				return;
-			}
+			if (opened || closedByCleanup || !isActive(version)) return;
 			detach();
-			handleFailure();
+			void handleFailure();
 		}, WS_CONNECT_TIMEOUT_MS);
 
 		socket.addEventListener("open", onOpen);
 		socket.addEventListener("message", onMessage);
 		socket.addEventListener("close", onClose);
-
 		cleanupActive = detach;
 	}
 
@@ -203,11 +221,9 @@ export function createLiveTransport(handlers: TransportHandlers) {
 		reconnect() {
 			manualDisconnect = false;
 			retryDelayMs = INITIAL_RETRY_MS;
-			if (preferSse && !wsEverOpened) {
-				connectSse();
-				return;
-			}
-			connectWebSocket();
+			failedWsReconnects = 0;
+			if (preferSse) connectSse();
+			else connectWebSocket();
 		},
 		destroy() {
 			destroyed = true;

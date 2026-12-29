@@ -62,6 +62,7 @@ export function SelectedProviderCard({ provider, nowMs, onClose }: {
 						provider.longitude,
 					)}{" "}
 					&middot;{" "}
+					{display.stale && "Stale location · "}
 					{formatRelativeAge(provider.locationUpdatedAt, nowMs)}
 				</p>
 			</div>

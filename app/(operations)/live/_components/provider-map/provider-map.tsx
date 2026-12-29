@@ -104,22 +104,32 @@ export function ProviderMap({
 			const isSelected = provider.id === selectedProviderId;
 			const icon = createProviderIcon(display.markerKind, isSelected);
 			const existing = markersRef.current.get(provider.id);
+			const label = `${provider.name} (${display.label}${display.stale ? ", Stale location" : ""})`;
 
 			if (existing) {
 				existing.setLatLng([provider.latitude, provider.longitude]);
 				existing.setIcon(icon);
 				existing.setZIndexOffset(isSelected ? 500 : 0);
+				existing.options.title = label;
+				existing.options.alt = label;
+				const element = existing.getElement();
+				if (element) {
+					element.title = label;
+					element.setAttribute("aria-label", label);
+					element.setAttribute("alt", label);
+				}
 			} else {
 				const marker = L.marker([provider.latitude, provider.longitude], {
 					icon,
-					title: `${provider.name} (${display.label})`,
-					alt: `${provider.name} (${display.label})`,
+					title: label,
+					alt: label,
 					zIndexOffset: isSelected ? 500 : 0,
 				});
 				marker.on("click", () => {
 					onSelectRef.current(provider.id);
 				});
 				clusterGroup.addLayer(marker);
+				marker.getElement()?.setAttribute("aria-label", label);
 				markersRef.current.set(provider.id, marker);
 			}
 		}

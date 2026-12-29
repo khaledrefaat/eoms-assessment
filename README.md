@@ -11,7 +11,7 @@ MetroDispatch is an operations dashboard built for **FE-ASMT-001** using **Next.
 - **Live Operations (`/live`)**: Interactive Leaflet map and searchable provider list displaying six seeded providers with status badges, coordinates, relative update ages, stale-location detection (`>5m`), live updates without page reload, duplicate/out-of-order event rejection, and disconnect/reconnect API resynchronization.
 
 ### Optional Enhancements Implemented
-- **WebSocket transport** (`server.ts` + `ws`) on `/api/live/ws` with Better Auth + Origin upgrade verification and automatic SSE (`/api/live/events`) fallback.
+- **WebSocket transport** (`server.ts` + `ws`) on `/api/live/ws` with Better Auth + Origin upgrade verification and automatic SSE (`/api/live/events`) fallback when the initial WebSocket connection fails or two WebSocket reconnect attempts fail.
 - **Marker clustering** (`leaflet.markercluster`) with custom cluster badges and automatic cluster expansion when selecting a provider from the list.
 - **Live analytics charts** (`recharts` + shadcn `ChartContainer`) on `/dashboard`: stacked **Request volume by current status** (`12h` / `24h` / `7d`) and **Status distribution** donut, updated automatically from the summary query. Creation-time buckets use UTC and current request statuses; these are not historical status transitions or SLA measurements.
 - **Safe CSV export** (`GET /api/requests/export`) exporting up to 1,000 filtered requests with RFC-4180 quoting and spreadsheet formula-injection neutralization.
@@ -101,12 +101,14 @@ Browser tests use a separate temporary SQLite database, and pace sign-ins to res
 - `tests/providers-api.test.ts` — `GET /api/providers` auth (`401`), both roles (`200`), 6 seeded providers, `Carlos Mendez` stale fixture, and 5-minute stale threshold boundary.
 - `tests/live-simulator.test.ts` & `tests/live-resilience.test.ts` — SQLite-synced deterministic simulation, `REQ-1001` & stale provider preservation, duplicate/out-of-order/outdated event rejection, reconnect tracker reset, and WebSocket upgrade `403`/`401`/`200` authorization.
 - `tests/live-cache.test.ts` — Authoritative detail refetches, duplicate/older event rejection, delayed provider snapshot reconciliation, and filtered-page membership after request transitions.
+- `tests/live-transport.test.ts` — Rejected-handshake session checks, network outages, bounded auth checks, WebSocket-to-SSE fallback after reconnect failures, single SSE readiness notifications, and stale async-result cleanup.
 - `tests/live-stream-session.test.ts` — Periodic database session validation, expiry/revocation handling, and timer cleanup after disconnect.
 - `e2e/cross-client-cancellation.spec.ts` — Independent admin/viewer contexts, cancellation frame delivery and open detail/table/summary updates over both WebSocket and forced SSE fallback.
-- `e2e/session-and-permissions.spec.ts` — Viewer UI/API restrictions, sign-out, signed-out protection, real SQLite session expiry, invalid cookies, redirect after a `401` refetch, and open WebSocket/SSE expiry or revocation with a sign-in redirect.
+- `e2e/session-and-permissions.spec.ts` — Viewer UI/API restrictions, sign-out, signed-out protection, real SQLite session expiry, invalid cookies, redirect after a `401` refetch, open WebSocket/SSE expiry or revocation with a sign-in redirect, and revocation while disconnected followed by reconnect.
 - `e2e/inspect-and-cancel.spec.ts` — Admin sign-in → inspect `REQ-1001` → confirm cancellation → verify sheet, table row, and summary counts update without reload.
 - `e2e/requests-filtering-recovery.spec.ts` — Pagination, status/search filtering, URL persistence across reload, and simulated HTTP `500` error recovery via **Retry**.
-- `e2e/live-operations.spec.ts` — Viewer sign-in → `/live` → verify `Connected · WS`, 6 providers, stale badge, filter/selection, live coordinate update without reload, and `Disconnect` → `Reconnect` API resync.
+- `e2e/provider-labels.spec.ts` — Operational status remains visible with stale locations, and marker title/accessibility labels follow status and freshness changes.
+- `e2e/live-operations.spec.ts` — Viewer sign-in → `/live` → verify `Connected · WS`, 6 providers, stale badge, filter/selection, live coordinate update without reload, `Disconnect` → `Reconnect` API resync, and SSE fallback after a previously successful WebSocket becomes unavailable.
 
 ---
 
@@ -138,7 +140,7 @@ Browser tests use a separate temporary SQLite database, and pace sign-ins to res
 - **Server-synced deterministic simulator (`lib/live-simulator.ts`, `lib/live-simulator-hub.ts`)**: Runs only while at least one authenticated client is subscribed. Each new request, provider move, and non-`REQ-1001` request transition (`pending` → `accepted` → `completed`) is committed to SQLite *before* broadcasting a Zod-typed event (`eventId`, `sequence`, `timestamp`, `entityType`, `entityId`, `payload`).
 - **Admin cancellation broadcasts**: A successful cancellation is published after the database transaction commits, through the same hub and sequence allocator as simulation events. Rejected cancellations emit no event.
 - **Client reconciliation (`lib/live-events.ts`, `LiveSyncProvider`)**: Tracks seen `eventId`s (bounded set) and per-entity `{ lastSequence, lastTimestampMs }` watermarks so duplicate, lower-sequence, or older-timestamp events never overwrite newer state. Updates TanStack Query caches (`["providers"]`, `["requests", "list"]`, `["requests", "detail", id]`, `["requests", "summary"]`) across both `/live` and `/dashboard` without page reloads. Request events invalidate their detail, list, and summary queries. Lists are refetched rather than patched, keeping filtering, ordering, totals, and pagination authoritative in SQLite. Provider snapshots retain any newer cached telemetry by `locationUpdatedAt`, and older provider events cannot overwrite it. Provider events also invalidate details referencing that provider, so joined provider status comes from the API rather than a client guess.
-- **Reconnect & stale handling**: Drops trigger exponential-backoff reconnect (`1s → 8s`). On reconnect, event watermarks reset and authoritative API queries are invalidated to resync any missed updates. Providers older than `5 minutes` are flagged as **Stale location** in both the list and map markers.
+- **Reconnect & stale handling**: Failed connections check the session endpoint: an expired session redirects to sign-in, while network failures remain retryable. SSE uses the server ready event once per connection. Provider availability and location freshness are displayed separately. Drops trigger exponential-backoff reconnect (`1s → 8s`). On reconnect, event watermarks reset and authoritative API queries are invalidated to resync any missed updates. Providers older than `5 minutes` are flagged as **Stale location** in both the list and map markers.
 
 ---
 
@@ -171,4 +173,5 @@ Browser tests use a separate temporary SQLite database, and pace sign-ins to res
 - **Export cap**: CSV export is capped at 1,000 filtered rows in memory; larger production datasets should stream rows directly from the database.
 
 - **Stream session lifetime**: WebSocket/SSE connections revalidate their database session every 20 seconds without refreshing it. Expired/revoked sessions close the stream and redirect the UI to sign-in; validation failures also close the stream. Revocation can therefore take up to one validation interval (plus query time) to reach an already-open connection. Protected APIs validate every request.
+- **WebSocket heartbeat**: The demo sends keepalive pings but does not yet enforce a missing-pong deadline. Explicit connection failures reconnect automatically; silent half-open connections can take longer for the network stack to detect.
 - **Demo growth**: Incoming requests accumulate while subscribers are connected. Use `db:reset` with the app stopped to restore the original dataset; archival and retention are outside this assessment.

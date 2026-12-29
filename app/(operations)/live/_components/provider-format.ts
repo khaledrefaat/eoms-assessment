@@ -34,18 +34,11 @@ export function getProviderDisplayState(
 	nowMs: number,
 ): ProviderDisplayState {
 	const stale = isProviderLocationStale(provider.locationUpdatedAt, nowMs);
-	if (stale) {
-		return {
-			stale: true,
-			label: "Stale location",
-			badgeClass: "bg-status-warning text-status-warning-foreground",
-			markerKind: "stale",
-		};
-	}
-
+	const status = statusConfig[provider.status];
 	return {
-		stale: false,
-		...statusConfig[provider.status],
+		...status,
+		stale,
+		markerKind: stale ? "stale" : status.markerKind,
 	};
 }
 
