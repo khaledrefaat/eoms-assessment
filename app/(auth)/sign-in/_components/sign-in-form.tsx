@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { demoAccounts, demoPassword } from "@/lib/demo";
-import { signIn } from "./actions";
+import { signIn } from "../_actions/sign-in";
 
 export function SignInForm() {
 	const [email, setEmail] = useState("");

@@ -1,7 +1,16 @@
 import { hashPassword } from "better-auth/crypto";
 import { openDatabase } from "../lib/db/index.ts";
-import { account, providers, requests, requestStatuses, user } from "../lib/db/schema.ts";
+import { account, providers, requests, user } from "../lib/db/schema.ts";
+import { requestStatuses } from "../lib/requests.ts";
 import { demoAccounts, demoPassword, demoPendingRequestId } from "../lib/demo.ts";
+
+const FIRST_REQUEST_NUMBER = 1001;
+const MILLISECONDS_PER_MINUTE = 60_000;
+const STALE_LOCATION_AGE_MS = 6 * MILLISECONDS_PER_MINUTE;
+const PROVIDER_UPDATE_INTERVAL_MS = 5_000;
+const REQUEST_CREATION_INTERVAL_MS = 20 * MILLISECONDS_PER_MINUTE;
+const REQUEST_UPDATE_DELAY_MS = 5 * MILLISECONDS_PER_MINUTE;
+const STALE_PROVIDER_NAME = "Carlos Mendez";
 
 const db = openDatabase();
 const now = new Date();
@@ -13,7 +22,7 @@ const providerRows = providerNames.map((name, index): typeof providers.$inferIns
   status: index % 2 === 0 ? "available" : "en_route",
   latitude: 37.77 + index * 0.003,
   longitude: -122.43 + index * 0.004,
-  locationUpdatedAt: new Date(now.getTime() - (index === 2 ? 360_000 : index * 5000)),
+  locationUpdatedAt: new Date(now.getTime() - (name === STALE_PROVIDER_NAME ? STALE_LOCATION_AGE_MS : index * PROVIDER_UPDATE_INTERVAL_MS)),
 }));
 
 const firstNames = ["Alex", "Blair", "Cameron", "Drew", "Emery", "Finley", "Harper", "Jules"];
@@ -22,10 +31,10 @@ const requestRows = firstNames.flatMap((firstName, firstIndex) =>
   lastNames.map((lastName, lastIndex): typeof requests.$inferInsert => {
     const index = firstIndex * lastNames.length + lastIndex;
     const status = requestStatuses[(firstIndex + lastIndex) % requestStatuses.length];
-    const createdAt = new Date(now.getTime() - (index + 1) * 20 * 60_000);
+    const createdAt = new Date(now.getTime() - (index + 1) * REQUEST_CREATION_INTERVAL_MS);
 
     return {
-      id: index === 0 ? demoPendingRequestId : `REQ-${1001 + index}`,
+      id: index === 0 ? demoPendingRequestId : `REQ-${FIRST_REQUEST_NUMBER + index}`,
       customerName: `${firstName} ${lastName}`,
       status,
       providerId: status === "accepted" || status === "completed" ? providerRows[index % providerRows.length].id : null,
@@ -34,7 +43,7 @@ const requestRows = firstNames.flatMap((firstName, firstIndex) =>
       destinationLatitude: 37.79 - lastIndex * 0.005,
       destinationLongitude: -122.40 - firstIndex * 0.004,
       createdAt,
-      updatedAt: status === "pending" ? createdAt : new Date(createdAt.getTime() + 5 * 60_000),
+      updatedAt: status === "pending" ? createdAt : new Date(createdAt.getTime() + REQUEST_UPDATE_DELAY_MS),
     };
   }),
 );

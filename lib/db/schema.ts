@@ -1,8 +1,8 @@
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
+import { requestStatuses } from "../requests.ts";
 export * from "./auth-schema.ts";
 
-export const requestStatuses = ["pending", "accepted", "completed", "cancelled"] as const;
 
 export const providers = sqliteTable("providers", {
   id: text("id").primaryKey(),
